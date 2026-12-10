@@ -66,6 +66,46 @@ enum NotificationType {
   ANNOUNCEMENT
 }
 
+enum MaterialType {
+  NOTES
+  SLIDES
+  LAB_MANUAL
+  QUESTION_BANK
+  TEXTBOOK_CHAPTER
+  VIDEO
+  REFERENCE_LINK
+  OTHER
+}
+
+enum TextbookKind {
+  TEXTBOOK
+  REFERENCE
+}
+
+enum IndexStatus {
+  NOT_INDEXED
+  INDEXED
+  FAILED
+}
+
+enum AssignmentStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  RESUBMIT
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+}
+
 // ---- Models ----
 
 model User {
@@ -80,11 +120,15 @@ model User {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  student           Student?
-  faculty           Faculty?
-  notifications     Notification[]
-  disciplineReports DisciplineRecord[] @relation("ReportedBy")
-  attendanceMarked  Attendance[]       @relation("MarkedBy")
+  student            Student?
+  faculty            Faculty?
+  notifications      Notification[]
+  disciplineReports  DisciplineRecord[]     @relation("ReportedBy")
+  attendanceMarked   Attendance[]           @relation("MarkedBy")
+  materialsUploaded  StudyMaterial[]        @relation("MaterialUploads")
+  assignmentsCreated Assignment[]           @relation("AssignmentsCreated")
+  submissionReviews  AssignmentSubmission[] @relation("SubmissionReviews")
+  chatThreads        ChatThread[]
 
   @@map("users")
 }
@@ -105,22 +149,22 @@ model Department {
 }
 
 model Student {
-  id            String   @id @default(uuid())
-  userId        String   @unique @map("user_id")
-  rollNumber    String   @unique @map("roll_number")
-  departmentId  String   @map("department_id")
-  semester      Int      @default(1)
+  id            String    @id @default(uuid())
+  userId        String    @unique @map("user_id")
+  rollNumber    String    @unique @map("roll_number")
+  departmentId  String    @map("department_id")
+  semester      Int       @default(1)
   section       String?
   dateOfBirth   DateTime? @map("date_of_birth")
   phone         String?
   address       String?
-  guardianName  String?  @map("guardian_name")
-  guardianPhone String?  @map("guardian_phone")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  guardianName  String?   @map("guardian_name")
+  guardianPhone String?   @map("guardian_phone")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  department        Department         @relation(fields: [departmentId], references: [id])
+  user              User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department        Department             @relation(fields: [departmentId], references: [id])
   enrollments       Enrollment[]
   attendance        Attendance[]
   marks             Mark[]
@@ -128,6 +172,7 @@ model Student {
   results           Result[]
   disciplineRecords DisciplineRecord[]
   grades            Grade[]
+  submissions       AssignmentSubmission[]
 
   @@map("students")
 }
@@ -161,16 +206,20 @@ model Course {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  department Department @relation(fields: [departmentId], references: [id])
-  sections   Section[]
-  exams      Exam[]
+  department  Department      @relation(fields: [departmentId], references: [id])
+  sections    Section[]
+  exams       Exam[]
+  modules     CourseModule[]
+  textbooks   Textbook[]
+  materials   StudyMaterial[]
+  chatThreads ChatThread[]
 
   @@map("courses")
 }
 
 model Section {
   id           String   @id @default(uuid())
-  courseId      String   @map("course_id")
+  courseId     String   @map("course_id")
   facultyId    String   @map("faculty_id")
   name         String
   academicYear String   @map("academic_year")
@@ -178,12 +227,14 @@ model Section {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  course      Course       @relation(fields: [courseId], references: [id])
-  faculty     Faculty      @relation(fields: [facultyId], references: [id])
+  course      Course          @relation(fields: [courseId], references: [id])
+  faculty     Faculty         @relation(fields: [facultyId], references: [id])
   enrollments Enrollment[]
   attendance  Attendance[]
   exams       Exam[]
   grades      Grade[]
+  materials   StudyMaterial[]
+  assignments Assignment[]
 
   @@unique([courseId, name, academicYear, semester])
   @@map("sections")
@@ -225,7 +276,7 @@ model Attendance {
 
 model Exam {
   id        String   @id @default(uuid())
-  courseId   String   @map("course_id")
+  courseId  String   @map("course_id")
   sectionId String   @map("section_id")
   name      String
   type      ExamType
@@ -234,18 +285,19 @@ model Exam {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  course  Course  @relation(fields: [courseId], references: [id])
-  section Section @relation(fields: [sectionId], references: [id])
-  marks   Mark[]
+  course     Course      @relation(fields: [courseId], references: [id])
+  section    Section     @relation(fields: [sectionId], references: [id])
+  marks      Mark[]
+  assignment Assignment?
 
   @@map("exams")
 }
 
 model Mark {
-  id            String  @id @default(uuid())
-  studentId     String  @map("student_id")
-  examId        String  @map("exam_id")
-  obtainedMarks Float   @map("obtained_marks")
+  id            String   @id @default(uuid())
+  studentId     String   @map("student_id")
+  examId        String   @map("exam_id")
+  obtainedMarks Float    @map("obtained_marks")
   remarks       String?
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -291,17 +343,17 @@ model FeePayment {
 }
 
 model Result {
-  id           String   @id @default(uuid())
-  studentId    String   @map("student_id")
-  semester     Int
-  academicYear String   @map("academic_year")
-  sgpa         Float
-  cgpa         Float
-  totalCredits Int      @map("total_credits")
-  earnedCredits Int     @map("earned_credits")
-  isPublished  Boolean  @default(false) @map("is_published")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id            String   @id @default(uuid())
+  studentId     String   @map("student_id")
+  semester      Int
+  academicYear  String   @map("academic_year")
+  sgpa          Float
+  cgpa          Float
+  totalCredits  Int      @map("total_credits")
+  earnedCredits Int      @map("earned_credits")
+  isPublished   Boolean  @default(false) @map("is_published")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
@@ -328,14 +380,14 @@ model DisciplineRecord {
 }
 
 model Grade {
-  id           String   @id @default(uuid())
-  studentId    String   @map("student_id")
-  sectionId    String   @map("section_id")
-  letterGrade  String   @map("letter_grade")
-  gradePoints  Float    @map("grade_points")
-  remarks      String?
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id          String   @id @default(uuid())
+  studentId   String   @map("student_id")
+  sectionId   String   @map("section_id")
+  letterGrade String   @map("letter_grade")
+  gradePoints Float    @map("grade_points")
+  remarks     String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
   section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
@@ -359,4 +411,187 @@ model Notification {
 
   @@index([userId, isRead])
   @@map("notifications")
+}
+
+// ============================================
+// Learning — course content, assignments, study assistant
+// ============================================
+
+/// Uploaded file bytes. Kept in the database so uploads also work on
+/// serverless hosts without a persistent disk.
+model StoredFile {
+  id        String   @id @default(uuid())
+  fileName  String   @map("file_name")
+  mimeType  String   @map("mime_type")
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  materials   StudyMaterial[]
+  submissions AssignmentSubmission[]
+
+  @@map("stored_files")
+}
+
+/// A unit of the syllabus (e.g. "Unit 2 — Linked Lists").
+model CourseModule {
+  id          String   @id @default(uuid())
+  courseId    String   @map("course_id")
+  number      Int
+  title       String
+  description String?
+  topics      String[]
+  hours       Int?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  course      Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  materials   StudyMaterial[]
+  assignments Assignment[]
+  chatThreads ChatThread[]
+
+  @@unique([courseId, number])
+  @@map("course_modules")
+}
+
+model Textbook {
+  id        String       @id @default(uuid())
+  courseId  String       @map("course_id")
+  title     String
+  authors   String
+  publisher String?
+  edition   String?
+  year      Int?
+  isbn      String?
+  kind      TextbookKind @default(TEXTBOOK)
+  url       String?
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+  @@map("textbooks")
+}
+
+/// Notes, slides, lab manuals, links… Text content and uploaded files are
+/// indexed into the RAG knowledge base when published.
+model StudyMaterial {
+  id           String       @id @default(uuid())
+  courseId     String       @map("course_id")
+  moduleId     String?      @map("module_id")
+  /// null = visible to every section of the course
+  sectionId    String?      @map("section_id")
+  uploadedById String?      @map("uploaded_by_id")
+  fileId       String?      @map("file_id")
+  title        String
+  description  String?
+  type         MaterialType @default(NOTES)
+  content      String?
+  externalUrl  String?      @map("external_url")
+  isPublished  Boolean      @default(true) @map("is_published")
+  indexStatus  IndexStatus  @default(NOT_INDEXED) @map("index_status")
+  indexError   String?      @map("index_error")
+  chunkCount   Int?         @map("chunk_count")
+  indexedAt    DateTime?    @map("indexed_at")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  course     Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module     CourseModule? @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  section    Section?      @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  uploadedBy User?         @relation("MaterialUploads", fields: [uploadedById], references: [id], onDelete: SetNull)
+  file       StoredFile?   @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([courseId])
+  @@map("study_materials")
+}
+
+model Assignment {
+  id           String           @id @default(uuid())
+  sectionId    String           @map("section_id")
+  moduleId     String?          @map("module_id")
+  createdById  String           @map("created_by_id")
+  /// Linked exam (type ASSIGNMENT) so approved marks show up in Marks.
+  examId       String?          @unique @map("exam_id")
+  title        String
+  description  String
+  instructions String?
+  maxMarks     Int              @map("max_marks")
+  dueDate      DateTime         @map("due_date")
+  allowLate    Boolean          @default(false) @map("allow_late")
+  status       AssignmentStatus @default(PUBLISHED)
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  section     Section                @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  module      CourseModule?          @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  createdBy   User                   @relation("AssignmentsCreated", fields: [createdById], references: [id])
+  exam        Exam?                  @relation(fields: [examId], references: [id], onDelete: SetNull)
+  submissions AssignmentSubmission[]
+
+  @@index([sectionId])
+  @@map("assignments")
+}
+
+model AssignmentSubmission {
+  id           String           @id @default(uuid())
+  assignmentId String           @map("assignment_id")
+  studentId    String           @map("student_id")
+  fileId       String?          @map("file_id")
+  content      String?
+  status       SubmissionStatus @default(SUBMITTED)
+  attempt      Int              @default(1)
+  isLate       Boolean          @default(false) @map("is_late")
+  submittedAt  DateTime         @default(now()) @map("submitted_at")
+  marksAwarded Float?           @map("marks_awarded")
+  feedback     String?
+  /// RAG-assisted evaluation (suggested marks, strengths, gaps, citations).
+  aiReview     Json?            @map("ai_review")
+  aiReviewedAt DateTime?        @map("ai_reviewed_at")
+  reviewedById String?          @map("reviewed_by_id")
+  reviewedAt   DateTime?        @map("reviewed_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  assignment Assignment  @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  file       StoredFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  reviewedBy User?       @relation("SubmissionReviews", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([assignmentId, studentId])
+  @@map("assignment_submissions")
+}
+
+/// A study-assistant conversation, scoped to one course (and optionally one module).
+model ChatThread {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  courseId  String   @map("course_id")
+  moduleId  String?  @map("module_id")
+  title     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course   Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module   CourseModule? @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  messages ChatMessage[]
+
+  @@index([userId, courseId])
+  @@map("chat_threads")
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid())
+  threadId  String   @map("thread_id")
+  role      ChatRole
+  content   String
+  sources   Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("chat_messages")
 }
