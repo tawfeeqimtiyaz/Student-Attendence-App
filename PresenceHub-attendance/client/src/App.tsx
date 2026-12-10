@@ -46,6 +46,11 @@ const MyResults = page(() => import('./pages/student/MyResults'), 'MyResults');
 const MyDiscipline = page(() => import('./pages/student/MyDiscipline'), 'MyDiscipline');
 const StudentProfile = page(() => import('./pages/student/StudentProfile'), 'StudentProfile');
 const NotificationsPage = page(() => import('./pages/shared/NotificationsPage'), 'NotificationsPage');
+const CoursesPage = page(() => import('./pages/learning/CoursesPage'), 'CoursesPage');
+const CourseDetailPage = page(() => import('./pages/learning/CourseDetailPage'), 'CourseDetailPage');
+const StudyAssistantPage = page(() => import('./pages/learning/StudyAssistantPage'), 'StudyAssistantPage');
+const ManageAssignments = page(() => import('./pages/faculty/ManageAssignments'), 'ManageAssignments');
+const MyAssignments = page(() => import('./pages/student/MyAssignments'), 'MyAssignments');
 
 /** Restores the session from the refresh-token cookie once, on app start. */
 const Root: React.FC = () => {
@@ -108,6 +113,7 @@ export const router = createBrowserRouter(
           <Route index element={<AdminDashboard />} />
           <Route path="users" element={<ManageUsers />} />
           <Route path="courses" element={<ManageCourses />} />
+          <Route path="courses/:courseId" element={<CourseDetailPage />} />
           <Route path="departments" element={<ManageDepartments />} />
           <Route path="enrollments" element={<ManageEnrollments />} />
           <Route path="settings" element={<SettingsPage />} />
@@ -123,6 +129,10 @@ export const router = createBrowserRouter(
           <Route path="results" element={<FacultyResults />} />
           <Route path="discipline" element={<FacultyDiscipline />} />
           <Route path="fines" element={<FacultyFines />} />
+          <Route path="courses" element={<CoursesPage />} />
+          <Route path="courses/:courseId" element={<CourseDetailPage />} />
+          <Route path="assignments" element={<ManageAssignments />} />
+          <Route path="assistant" element={<StudyAssistantPage />} />
         </Route>
 
         {/* Student Routes */}
@@ -134,6 +144,10 @@ export const router = createBrowserRouter(
           <Route path="results" element={<MyResults />} />
           <Route path="discipline" element={<MyDiscipline />} />
           <Route path="profile" element={<StudentProfile />} />
+          <Route path="courses" element={<CoursesPage />} />
+          <Route path="courses/:courseId" element={<CourseDetailPage />} />
+          <Route path="assignments" element={<MyAssignments />} />
+          <Route path="assistant" element={<StudyAssistantPage />} />
         </Route>
 
         {/* Notifications come from the student dashboard feed */}

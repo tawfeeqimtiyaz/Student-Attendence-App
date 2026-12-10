@@ -1,12 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import axios from 'axios';
-import { Activity, LogOut, Monitor, Moon, Palette, Sun, UserCircle } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { Activity, LogOut, Monitor, Moon, Palette, RefreshCw, Sparkles, Sun, UserCircle } from 'lucide-react';
 import type { ApiResponse } from '@college-erp/shared';
 import { Role } from '@college-erp/shared';
 import { useUI } from '../../contexts/UIContext';
 import { useAuthStore } from '../../stores/auth.store';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { useLogout } from '../../hooks/useLogout';
+import { coursesApi } from '../../api/courses.api';
+import { getErrorMessage } from '../../utils/errors';
 import { ROLE_LABELS } from '../../constants/navigation';
 import { formatTimestamp, fullName } from '../../utils/format';
 import type { ThemePreference } from '../../utils/theme';
@@ -17,7 +20,7 @@ import { Card, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Avatar } from '../../components/ui/Avatar';
-import { Skeleton } from '../../components/ui/States';
+import { Alert, Skeleton } from '../../components/ui/States';
 
 const THEMES: { value: ThemePreference; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -135,7 +138,87 @@ export const SettingsPage: React.FC = () => {
             <Row label="Client version">v{version}</Row>
           </dl>
         </Card>
+
+        <KnowledgeBaseCard />
       </div>
     </Page>
   );
 };
+
+/** Study-assistant (RAG) service health and the course-material index. */
+function KnowledgeBaseCard() {
+  const kb = useApiQuery(coursesApi.knowledgeBaseStatus, []);
+  const [reindexing, setReindexing] = useState(false);
+  const service = kb.data?.service;
+  const online = service?.status === 'ok';
+  const m = kb.data?.materials ?? {};
+
+  const reindex = async () => {
+    setReindexing(true);
+    try {
+      const r = await coursesApi.reindexAll();
+      const failed = r.failed ?? 0;
+      (failed ? toast.error : toast.success)(`Indexed ${r.indexed ?? 0} of ${r.total} materials${failed ? ` · ${failed} failed` : ''}`);
+      kb.reload();
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Reindexing failed.'));
+    } finally {
+      setReindexing(false);
+    }
+  };
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader
+        icon={Sparkles}
+        title="Study assistant knowledge base"
+        description="The RAG service that answers student questions and drafts assignment reviews from published course materials."
+        actions={
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={kb.reload} loading={kb.isLoading && !reindexing}>
+              Refresh
+            </Button>
+            <Button size="sm" leftIcon={<RefreshCw />} onClick={reindex} loading={reindexing} disabled={!online}>
+              Reindex all
+            </Button>
+          </div>
+        }
+      />
+      {kb.error ? (
+        <Alert tone="danger" className="mt-4">{kb.error}</Alert>
+      ) : (
+        <>
+          {service && !online && (
+            <Alert tone="warning" className="mt-4" title="The RAG service is not reachable">
+              Start it with <code>npm run dev:rag</code> and check RAG_SERVICE_URL. {service.error}
+            </Alert>
+          )}
+          <dl className="mt-4 grid grid-cols-1 divide-y divide-line border-t border-line sm:grid-cols-2 sm:gap-x-8 sm:divide-y-0">
+            <Row label="Service">
+              {kb.isLoading && !kb.data ? (
+                <Skeleton className="h-5 w-24" />
+              ) : online ? (
+                <Badge tone="success">Online</Badge>
+              ) : (
+                <Badge tone="danger">Offline</Badge>
+              )}
+            </Row>
+            <Row label="Indexed chunks">{service?.chunks ?? '—'}</Row>
+            <Row label="LLM (Groq)">
+              {service?.llmModel ?? '—'}
+              {online && service?.llmConfigured === false && <Badge tone="warning" className="ml-2">Key missing</Badge>}
+            </Row>
+            <Row label="Embeddings (NVIDIA)">
+              {service?.embeddingModel ?? '—'}
+              {online && service?.embeddingsConfigured === false && <Badge tone="warning" className="ml-2">Key missing</Badge>}
+            </Row>
+            <Row label="Materials indexed">{m.INDEXED ?? 0}</Row>
+            <Row label="Not indexed / failed">
+              {m.NOT_INDEXED ?? 0} / {m.FAILED ?? 0}
+            </Row>
+          </dl>
+        </>
+      )}
+    </Card>
+  );
+}

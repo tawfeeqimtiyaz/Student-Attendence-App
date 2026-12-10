@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { BookOpen, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -146,7 +146,9 @@ export const ManageCourses: React.FC = () => {
                 <TR key={course.id}>
                   <TD className="font-mono text-xs font-medium text-fg-muted">{course.code}</TD>
                   <TD>
-                    <p className="font-medium text-fg">{course.name}</p>
+                    <Link to={`/admin/courses/${course.id}`} className="font-medium text-fg hover:text-brand-text hover:underline">
+                      {course.name}
+                    </Link>
                     {course.description && <p className="max-w-md truncate text-xs text-fg-subtle">{course.description}</p>}
                   </TD>
                   <TD>

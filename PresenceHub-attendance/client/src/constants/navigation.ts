@@ -9,6 +9,7 @@ import {
   BookOpen,
   Building2,
   ClipboardCheck,
+  ClipboardList,
   FileText,
   GraduationCap,
   LayoutDashboard,
@@ -21,6 +22,7 @@ import {
   Users,
   Wallet,
   Receipt,
+  Sparkles,
 } from 'lucide-react';
 import { Role } from '@college-erp/shared';
 import { ROUTES } from './routes';
@@ -87,6 +89,14 @@ const NAVIGATION: Record<Role, NavSection[]> = {
       ],
     },
     {
+      title: 'Learning',
+      items: [
+        { label: 'Courses & materials', path: ROUTES.FACULTY_COURSES, icon: BookOpen },
+        { label: 'Assignments', path: ROUTES.FACULTY_ASSIGNMENTS, icon: ClipboardList },
+        { label: 'Study assistant', path: ROUTES.FACULTY_ASSISTANT, icon: Sparkles },
+      ],
+    },
+    {
       title: 'Assessment',
       items: [
         { label: 'Marks', path: ROUTES.FACULTY_MARKS, icon: FileText },
@@ -120,6 +130,14 @@ const NAVIGATION: Record<Role, NavSection[]> = {
       ],
     },
     {
+      title: 'Learning',
+      items: [
+        { label: 'Courses', path: ROUTES.STUDENT_COURSES, icon: BookOpen },
+        { label: 'Assignments', path: ROUTES.STUDENT_ASSIGNMENTS, icon: ClipboardList },
+        { label: 'Study assistant', path: ROUTES.STUDENT_ASSISTANT, icon: Sparkles },
+      ],
+    },
+    {
       title: 'Account',
       items: [
         { label: 'Fees', path: ROUTES.STUDENT_FEES, icon: Wallet },
@@ -137,10 +155,16 @@ export function getNavigationForRole(role: Role): NavSection[] {
 /** Find the nav entry (and its section) for a pathname, for titles and breadcrumbs. */
 export function findNavEntry(role: Role, pathname: string): { section: NavSection; item: NavItem } | null {
   const normalized = pathname.replace(/\/+$/, '') || '/';
+  let best: { section: NavSection; item: NavItem } | null = null;
   for (const section of getNavigationForRole(role)) {
     for (const item of section.items) {
       if (item.path === normalized) return { section, item };
+      // Nested pages (e.g. /student/courses/:id) fall back to their closest parent
+      // entry. Dashboards (end: true) only match exactly.
+      if (!item.end && normalized.startsWith(`${item.path}/`) && (!best || item.path.length > best.item.path.length)) {
+        best = { section, item };
+      }
     }
   }
-  return null;
+  return best;
 }
