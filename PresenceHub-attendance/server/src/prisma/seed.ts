@@ -5,6 +5,7 @@
 
 import { PrismaClient } from '@prisma/client';
 import { hashPassword } from '../utils/hash.js';
+import { seedLearning } from './seed-learning.js';
 
 const prisma = new PrismaClient();
 
@@ -398,6 +399,9 @@ async function seed() {
     });
   }
   console.log(`✅ Notifications created`);
+
+  // ============ LEARNING CONTENT (modules, books, materials, assignments) ============
+  await seedLearning(prisma);
 
   // ============ DONE ============
   console.log('\n🎉 Seed completed!\n');
