@@ -1,0 +1,22 @@
+# ---- API ----
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pydantic>=2.7
+pydantic-settings>=2.3
+
+# ---- LangChain / LangGraph ----
+langchain-core>=0.3
+langchain-community>=0.3
+langchain-text-splitters>=0.3
+langgraph>=0.2
+langchain-groq>=0.2               # LLM (Groq)
+langchain-nvidia-ai-endpoints>=0.3 # Embeddings (NVIDIA NIM)
+langchain-chroma>=0.1.4           # Persistent vector store
+chromadb>=0.5
+faiss-cpu>=1.8                    # In-memory ANN index (MMR retrieval)
+
+# ---- Document parsing ----
+pypdf>=4.2
+python-docx>=1.1
+python-pptx>=1.0
