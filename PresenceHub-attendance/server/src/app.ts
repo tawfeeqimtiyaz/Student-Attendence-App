@@ -48,12 +48,18 @@ app.get('/api/health', (_req, res) => {
 import { studentRoutes } from './modules/student/student.routes.js';
 import { facultyRoutes } from './modules/faculty/faculty.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
+import { courseRoutes } from './modules/courses/courses.routes.js';
+import { assignmentRoutes } from './modules/assignments/assignments.routes.js';
+import { assistantRoutes } from './modules/assistant/assistant.routes.js';
 
 // ---- API Routes ----
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/students', studentRoutes);
 app.use('/api/v1/faculty', facultyRoutes);
 app.use('/api/v1/admin', adminRoutes);
+app.use('/api/v1/courses', courseRoutes);
+app.use('/api/v1/assignments', assignmentRoutes);
+app.use('/api/v1/assistant', assistantRoutes);
 
 // ---- 404 Handler ----
 app.use((_req, res) => {

@@ -12,7 +12,9 @@
     "db:push": "npx prisma db push",
     "db:migrate": "npx prisma migrate dev",
     "db:seed": "tsx src/prisma/seed.ts",
-    "db:studio": "npx prisma studio"
+    "db:seed:learning": "tsx src/prisma/seed-learning.ts",
+    "db:studio": "npx prisma studio",
+    "rag:index": "tsx src/scripts/index-knowledge-base.ts"
   },
   "dependencies": {
     "@college-erp/shared": "*",
