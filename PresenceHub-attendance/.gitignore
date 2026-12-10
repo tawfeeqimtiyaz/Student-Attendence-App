@@ -5,10 +5,19 @@ node_modules/
 dist/
 *.tsbuildinfo
 
-# Environment
+# Environment — real secrets never go in git
 .env
 .env.local
 .env.*.local
+.env.development
+.env.production
+.env.test
+# Personal API keys kept at the app root (templates live in server/ and rag-service/)
+/.env.example
+
+# Keys & certificates
+*.pem
+*.key
 
 # Database
 *.db
@@ -28,3 +37,13 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
+
+# Python (rag-service)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Vector store data (rebuilt with `npm run rag:index`)
+rag-service/data/
