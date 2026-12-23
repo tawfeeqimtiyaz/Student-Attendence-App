@@ -136,8 +136,12 @@ async function request<T>(path: string, init: RequestInit & { timeoutMs?: number
 
   const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
   if (!res.ok) {
-    const detail = typeof body?.detail === 'string' ? body.detail : 'The study assistant could not process this request.';
-    throw new AppError(detail, res.status === 503 ? 503 : 502);
+    let detail = typeof body?.detail === 'string' ? body.detail : 'The study assistant could not process this request.';
+    // Hosts such as Hugging Face Spaces answer 503 with an HTML page while a sleeping service wakes up.
+    if (!body && (res.status === 503 || res.status === 504)) {
+      detail = 'The study assistant is starting up. Please try again in a minute.';
+    }
+    throw new AppError(detail, res.status === 503 || res.status === 504 ? 503 : res.status === 409 ? 409 : 502);
   }
   return convertKeys(body, toCamel) as T;
 }
@@ -160,4 +164,7 @@ export const ragClient = {
 
   review: (payload: RagReviewRequest, file?: UploadPart | null) =>
     request<RagReview>('/review', { method: 'POST', body: toForm(payload, file) }),
+
+  /** Ask the RAG service to rebuild its whole index from this API, in the background. */
+  sync: () => request<{ started: boolean; state: string }>('/sync', { method: 'POST', timeoutMs: 15_000 }),
 };

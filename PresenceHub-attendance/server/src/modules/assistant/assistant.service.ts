@@ -35,8 +35,12 @@ export const AssistantService = {
     try {
       const health = await ragClient.health();
       return { available: health.status === 'ok' && health.llmConfigured && health.embeddingsConfigured, ...health };
-    } catch {
-      return { available: false, status: 'unavailable' };
+    } catch (err) {
+      // A hosted service that was asleep (e.g. a Hugging Face Space) answers slowly or with a 503
+      // while it wakes up; the first chat request will reach it once it is up.
+      const message = (err as Error).message ?? '';
+      const waking = message.includes('starting up') || message.includes('took too long');
+      return { available: false, status: waking ? 'starting' : 'unavailable' };
     }
   },
 

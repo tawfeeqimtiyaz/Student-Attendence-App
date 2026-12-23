@@ -67,7 +67,8 @@ export const reindexCourse = asyncHandler(async (req, res) => {
 });
 export const reindexAll = asyncHandler(async (_req, res) => {
   const data = await CoursesService.reindexAll();
-  res.json({ success: true, data, message: 'Knowledge base re-indexed' });
+  const message = 'background' in data ? 'Knowledge base rebuild started in the background' : 'Knowledge base re-indexed';
+  res.json({ success: true, data, message });
 });
 export const knowledgeBaseStatus = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await CoursesService.knowledgeBaseStatus(req.user!) });

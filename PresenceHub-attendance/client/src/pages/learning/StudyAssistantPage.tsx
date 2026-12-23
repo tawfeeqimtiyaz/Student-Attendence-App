@@ -140,7 +140,9 @@ export const StudyAssistantPage: React.FC = () => {
     }
   };
 
-  const unavailable = status.data && !status.data.available;
+  const waking = status.data?.status === 'starting';
+  // Waking up is not "offline": the first question wakes the service, so keep the input enabled.
+  const unavailable = Boolean(status.data && !status.data.available && !waking);
   const suggestions = useMemo(() => buildSuggestions(course.data, moduleId), [course.data, moduleId]);
 
   return (
@@ -150,6 +152,12 @@ export const StudyAssistantPage: React.FC = () => {
         description="Ask questions about your course. Answers come from your syllabus, notes and study materials, with sources you can check."
       />
 
+      {waking && (
+        <Alert tone="info" title="The study assistant is waking up">
+          It was idle and is starting again — this takes about a minute. You can ask your question now; if it does not
+          answer, try again shortly.
+        </Alert>
+      )}
       {unavailable && (
         <Alert tone="warning" title="The study assistant is offline">
           The AI service is not running or not configured yet. You can still read your course materials in the meantime.

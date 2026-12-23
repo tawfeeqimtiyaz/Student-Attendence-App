@@ -89,12 +89,25 @@ export interface CourseDetail extends Omit<CourseSummary, 'counts' | 'teaching'>
 }
 
 export interface KnowledgeBaseStatus {
-  service: { status: string; llmConfigured?: boolean; embeddingsConfigured?: boolean; chunks?: number | null; llmModel?: string; embeddingModel?: string; error?: string };
+  service: {
+    status: string;
+    llmConfigured?: boolean;
+    embeddingsConfigured?: boolean;
+    chunks?: number | null;
+    llmModel?: string;
+    embeddingModel?: string;
+    error?: string;
+    /** Self-rebuild from the API (hosts without persistent storage). */
+    sync?: { configured: boolean; state: 'idle' | 'running' | 'done' | 'failed'; processed: number; total?: number | null; failed: number; error?: string | null };
+  };
   materials: Partial<Record<IndexStatus, number>>;
 }
 
 export interface ReindexResult {
   total: number;
+  /** The RAG service is rebuilding by itself, in small batches (hosted deployments). */
+  background?: boolean;
+  started?: boolean;
   indexed?: number;
   failed?: number;
   not_indexed?: number;

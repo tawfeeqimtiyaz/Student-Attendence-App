@@ -209,3 +209,74 @@ def test_api_index_chat_delete_and_token(tmp_path):
     assert client.delete("/documents/t1", headers=auth).json()["deleted"] >= 1
     bad = client.post("/documents", headers=auth, data=form, files={"file": ("x.png", b"123", "image/png")})
     assert bad.status_code == 400
+
+
+# ---------------- Hosting: self-rebuild and public-Space safety ----------------
+
+def test_sync_pulls_every_batch_and_retries(tmp_path):
+    import httpx
+
+    from app.sync import SYNC_PATH, KnowledgeSync
+
+    calls = []
+    replies = iter([
+        httpx.Response(503, json={"message": "cold start"}),
+        httpx.Response(200, json={"data": {"processed": 2, "indexed": 2, "failed": 0, "total": 3, "nextCursor": "b"}}),
+        httpx.Response(200, json={"data": {"processed": 1, "indexed": 0, "failed": 1, "total": 3, "nextCursor": None}}),
+    ])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.path, request.headers.get("x-service-token"), request.read()))
+        return next(replies)
+
+    settings = Settings(data_dir=tmp_path, RAG_SERVICE_TOKEN="secret", presencehub_api_url="https://api.example/", sync_batch_size=2)
+    sleeps = []
+    sync = KnowledgeSync(settings, transport=httpx.MockTransport(handler), sleep=sleeps.append)
+    sync.run()
+
+    assert sync.state == "done" and (sync.processed, sync.indexed, sync.failed, sync.total) == (3, 2, 1, 3)
+    assert [c[0] for c in calls] == [SYNC_PATH] * 3 and all(c[1] == "secret" for c in calls)
+    assert b'"cursor":"b"' in calls[2][2].replace(b" ", b"") and sleeps == [5.0]
+
+
+def test_sync_gives_up_after_deadline(tmp_path):
+    import httpx
+
+    from app.sync import KnowledgeSync
+
+    settings = Settings(data_dir=tmp_path, RAG_SERVICE_TOKEN="s", presencehub_api_url="https://api.example", sync_max_wait_s=0)
+    sync = KnowledgeSync(settings, transport=httpx.MockTransport(lambda r: httpx.Response(401, json={"message": "Invalid service token"})))
+    sync.run()
+    assert sync.state == "failed" and "401" in sync.error
+
+
+def test_public_space_requires_token_and_sync_needs_api_url(tmp_path):
+    open_space = Settings(data_dir=tmp_path, SPACE_ID="someone/presencehub-rag", docs_enabled=False)
+    client = TestClient(create_app(Runtime(open_space, Providers(open_space, embeddings=KeywordEmbeddings(), llm=ScriptedLLM({})))))
+    assert client.get("/health").status_code == 200 and client.get("/").status_code == 200
+    assert client.post("/chat", json={"question": "hi", "course_id": "c", "course_code": "C", "course_name": "C"}).status_code == 503
+    assert client.get("/docs").status_code == 404
+
+    local = Settings(data_dir=tmp_path, RAG_SERVICE_TOKEN="t")
+    client = TestClient(create_app(Runtime(local, Providers(local, embeddings=KeywordEmbeddings(), llm=ScriptedLLM({})))))
+    assert client.post("/sync", headers={"X-Service-Token": "t"}).status_code == 409
+    assert client.get("/health").json()["sync"]["configured"] is False
+
+
+def test_safety_refusal_falls_back_per_chunk(tmp_path):
+    class PickyEmbeddings(KeywordEmbeddings):
+        """Refuses any batch containing a raw <form> tag, like a provider safety filter."""
+
+        def embed_documents(self, texts):
+            if any("<form" in t for t in texts):
+                raise Exception("[422] {'message': 'input rejected by content safety screening'}")
+            return super().embed_documents(texts)
+
+    s = KnowledgeStore(PickyEmbeddings(), tmp_path / "chroma", "picky")
+    html = '## Forms\nA <form action="/register" method="post"> pairs each <label> with an <input>.'
+    chunks = build_chunks(meta("h1", "web", title="HTML notes"), LINKED + "\n\n" + html, 220, 0)
+    assert len(chunks) > 1 and sum("<form" in c.page_content for c in chunks) == 1
+    assert s.upsert_material("h1", "web", chunks) == len(chunks)  # nothing dropped
+    stored = s.chroma.get(where={"material_id": "h1"}, include=["documents"])["documents"]
+    assert any("<form" in d for d in stored)  # the original text is kept
+    assert s.search("register form input", course_id="web")[0].metadata["material_id"] == "h1"

@@ -355,6 +355,11 @@ Admins see every course; faculty see their department's courses and **manage** t
 | POST | `/:id/submit` | `multipart/form-data`: `content` and/or `file` *(student)* |
 | GET | `/submissions/:sid/file` | Download a submission file *(the student or their faculty)* |
 
+### Internal — `/internal` *(RAG service only, `X-Service-Token`)*
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/knowledge-base/sync` | `{ cursor?, limit? }` → re-sends one batch of study materials to the RAG service; used to rebuild its index after a restart |
+
 ### Study assistant — `/assistant` *(student, faculty)*
 | Method | Path | Notes |
 |--------|------|-------|
@@ -425,7 +430,8 @@ The RAG service reads `rag-service/.env` (copy from `rag-service/.env.example`):
 | `GROQ_MODEL` / `GROQ_FAST_MODEL` | `openai/gpt-oss-120b` / `openai/gpt-oss-20b` | Answer/review model and the fast routing/grading model |
 | `DATA_DIR` | `data` | Where Chroma persists its data |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` / `RETRIEVAL_K` | `1000` / `150` / `6` | Chunking and retrieval settings |
-| `RAG_SERVICE_TOKEN` | — | Shared secret (same as the server's) |
+| `RAG_SERVICE_TOKEN` | — | Shared secret (same as the server's); required on a Hugging Face Space |
+| `PRESENCEHUB_API_URL` | — | Public API URL; when set, an empty index is rebuilt from the API on startup |
 | `MAX_UPLOAD_MB` | `10` | Largest file the service accepts |
 
 The client needs no environment variables for local development (it proxies `/api` to the server).
@@ -448,7 +454,19 @@ The project is set up for **Vercel**:
 - The client is a static build; `client/vercel.json` rewrites `/api/v1/*` to the deployed backend and serves the SPA for all other routes.
 - The server runs as a serverless function via `server/api/index.js` (which imports the built Express app); `server/vercel.json` routes requests to it.
 
-The **RAG service is not part of the Vercel deployment.** Host it separately (any container or VM host with a persistent disk for `DATA_DIR`, e.g. Render, Railway, Fly.io or a VM), run `uvicorn app.main:app --host 0.0.0.0 --port 8000`, and set `RAG_SERVICE_URL` and `RAG_SERVICE_TOKEN` on the server. Vercel functions accept request bodies up to about **4.5 MB**, so uploads there are effectively limited to that size, not 10 MB.
+The **RAG service is not part of the Vercel deployment** — Vercel cannot reach a service running on your computer. Host it on a free **Hugging Face Space** (Docker):
+
+```powershell
+cd PresenceHub-attendance\rag-service
+.venv\Scripts\hf auth login                                   # once, with a write token
+.venv\Scripts\python deploy_hf.py --api-url https://<your-api>.vercel.app
+```
+
+Then set, in the Vercel **API** project, `RAG_SERVICE_URL` (the Space URL the script prints) and `RAG_SERVICE_TOKEN` (the `SPACE_SERVICE_TOKEN` value the script saved in `rag-service/.env`), and redeploy. Free Spaces have no persistent disk, so the service rebuilds its index from the API whenever it starts empty (about 1–2 minutes). See [`rag-service/README.md`](PresenceHub-attendance/rag-service/README.md#deployment) for details and other hosts.
+
+The live database also needs the learning tables and content: run `npm run db:push` and `npm run db:seed:learning` once with `DATABASE_URL` pointing at it.
+
+Vercel functions accept request bodies up to about **4.5 MB**, so uploads there are effectively limited to that size, not 10 MB.
 
 For a non-Vercel deployment: build both workspaces, serve `client/dist` as static files, run the server with `npm run start`, and set the server's environment variables (including `CLIENT_URL` for CORS and a production `DATABASE_URL`).
 

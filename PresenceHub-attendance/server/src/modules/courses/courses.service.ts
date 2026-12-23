@@ -249,7 +249,20 @@ export const CoursesService = {
     return KnowledgeBase.reindex([courseId]);
   },
 
+  /**
+   * Rebuild everything. When the RAG service can pull materials from this API
+   * (PRESENCEHUB_API_URL set, e.g. on Hugging Face Spaces) it rebuilds in the
+   * background in small batches — safe under serverless time limits. Otherwise
+   * (local development) materials are pushed one by one in this request.
+   */
   async reindexAll() {
+    const total = await prisma.studyMaterial.count();
+    try {
+      const res = await ragClient.sync();
+      return { total, background: true, started: res.started };
+    } catch (err) {
+      if (!(err instanceof AppError) || err.statusCode !== 409) throw err;
+    }
     return KnowledgeBase.reindex();
   },
 

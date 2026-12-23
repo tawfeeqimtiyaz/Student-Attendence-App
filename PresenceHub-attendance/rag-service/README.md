@@ -34,6 +34,7 @@ All endpoints except `/health` require the `X-Service-Token` header when `RAG_SE
 | POST | `/documents` | form: `material_id`, `course_id`, `course_code`, `course_name`, `title`, `material_type`, `module_id`, `module_number`, `module_title`, `section_id`, `content`, optional `file` | Extract, chunk, embed and upsert one material (replaces its earlier chunks) |
 | DELETE | `/documents/{material_id}` | — | Remove a material's chunks |
 | POST | `/chat` | JSON: `question`, `course_id`, `course_code`, `course_name`, `module_id?`, `module_title?`, `section_ids?`, `history[]` | Answer a question from the course's materials |
+| POST | `/sync` | — | Rebuild the whole index from the PresenceHub API in the background (needs `PRESENCEHUB_API_URL`) |
 | POST | `/review` | form: `course_id`, `course_name`, `module_title`, `assignment_title`, `assignment_description`, `instructions`, `max_marks`, `submission_text`, optional `file` | Suggest marks and feedback for a submission |
 
 ## Workflows
@@ -81,7 +82,10 @@ app/
   prompts.py       all prompts
   llm_utils.py     structured-output helper
   graphs/          chat_graph.py, review_graph.py, common.py
+  sync.py          self-rebuild from the PresenceHub API (hosts without a persistent disk)
   main.py          FastAPI app and endpoints
+Dockerfile         container image (Hugging Face Spaces, Render, Railway, …)
+deploy_hf.py       one-command deploy to a Hugging Face Space
 tests/             offline tests with fake embeddings and a scripted LLM
 ```
 
@@ -96,10 +100,28 @@ The tests use deterministic fake embeddings and a scripted LLM, so they need no 
 
 ## Deployment
 
-Run it on any host with a persistent disk for `DATA_DIR` (Chroma's files), e.g. a VM, Render, Railway or Fly.io:
+### Hugging Face Spaces (free)
 
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
+The service ships as a Docker image ([`Dockerfile`](Dockerfile)) that runs on a free CPU Space. Free Spaces have no persistent disk, so the service **rebuilds its index by itself**: when it starts with an empty index and `PRESENCEHUB_API_URL` is set, it calls the API's `POST /api/v1/internal/knowledge-base/sync` in small batches; the API re-sends each study material to `POST /documents`. A full rebuild of the seeded catalogue takes about 1–2 minutes.
 
-Set the same `RAG_SERVICE_TOKEN` here and on the PresenceHub API, and point the API's `RAG_SERVICE_URL` at this service. If the disk is lost, run `npm run rag:index` (or **Settings → Reindex all**) to rebuild the index from PostgreSQL, which keeps the original materials.
+1. Create a Hugging Face account and a **write** token at huggingface.co/settings/tokens, then log in once:
+   ```powershell
+   .venv\Scripts\hf auth login
+   ```
+2. Deploy (creates the Space, sets its secrets from `.env`, uploads the code):
+   ```powershell
+   .venv\Scripts\python deploy_hf.py --api-url https://<your-api>.vercel.app
+   ```
+   - Secrets: `NVIDIA_API_KEY`, `GROQ_API_KEY` and `RAG_SERVICE_TOKEN`. The token is generated once and saved in `.env` as `SPACE_SERVICE_TOKEN`; it is never printed.
+   - Variables: `PRESENCEHUB_API_URL` and the model names.
+3. In the Vercel API project, set `RAG_SERVICE_URL` to the Space URL the script prints (`https://<user>-presencehub-rag.hf.space`) and `RAG_SERVICE_TOKEN` to the `SPACE_SERVICE_TOKEN` value, then redeploy.
+4. Check progress: `.venv\Scripts\python deploy_hf.py --status`. Force a rebuild at any time with `--sync` or **Settings → Reindex all**.
+
+Run step 2 again to ship code changes. Notes:
+- The Space is public, but every endpoint except `/` and `/health` requires the service token, and the service refuses to run its endpoints on a Space without one. API docs (`/docs`) are disabled in the image.
+- A free Space sleeps after about 48 hours without traffic; the next request wakes it (about a minute) and the index is rebuilt automatically.
+- NVIDIA's safety screening sometimes refuses teaching material that contains raw HTML (for example a sign-up form). The service then embeds that chunk with its markup neutralised; the stored text stays unchanged.
+
+### Other hosts
+
+The same image runs on Render, Railway, Fly.io or any Docker host (`PORT` sets the port). With a persistent disk mounted at `DATA_DIR` the index survives restarts; without one, set `PRESENCEHUB_API_URL` and the service rebuilds itself as above. Set the same `RAG_SERVICE_TOKEN` here and on the PresenceHub API, and point the API's `RAG_SERVICE_URL` at this service.

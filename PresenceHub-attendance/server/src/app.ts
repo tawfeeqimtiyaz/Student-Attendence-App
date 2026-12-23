@@ -51,6 +51,7 @@ import { adminRoutes } from './modules/admin/admin.routes.js';
 import { courseRoutes } from './modules/courses/courses.routes.js';
 import { assignmentRoutes } from './modules/assignments/assignments.routes.js';
 import { assistantRoutes } from './modules/assistant/assistant.routes.js';
+import { internalRoutes } from './modules/internal/internal.routes.js';
 
 // ---- API Routes ----
 app.use('/api/v1/auth', authRoutes);
@@ -60,6 +61,7 @@ app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/courses', courseRoutes);
 app.use('/api/v1/assignments', assignmentRoutes);
 app.use('/api/v1/assistant', assistantRoutes);
+app.use('/api/v1/internal', internalRoutes);
 
 // ---- 404 Handler ----
 app.use((_req, res) => {

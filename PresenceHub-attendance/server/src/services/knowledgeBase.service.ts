@@ -67,6 +67,32 @@ export const KnowledgeBase = {
     await ragClient.deleteMaterial(materialId).catch(() => undefined);
   },
 
+  /**
+   * Sync one batch of materials, in id order after `cursor`. Used by the RAG
+   * service to rebuild its index in small steps (see modules/internal).
+   */
+  async syncBatch(cursor: string | null, limit: number) {
+    const batch = await prisma.studyMaterial.findMany({
+      where: cursor ? { id: { gt: cursor } } : {},
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take: limit,
+    });
+    for (const m of batch) await this.syncMaterial(m.id);
+
+    const [statuses, total] = await Promise.all([
+      prisma.studyMaterial.findMany({ where: { id: { in: batch.map((m) => m.id) } }, select: { indexStatus: true } }),
+      prisma.studyMaterial.count(),
+    ]);
+    return {
+      processed: batch.length,
+      indexed: statuses.filter((s) => s.indexStatus === 'INDEXED').length,
+      failed: statuses.filter((s) => s.indexStatus === 'FAILED').length,
+      total,
+      nextCursor: batch.length === limit ? batch[batch.length - 1].id : null,
+    };
+  },
+
   /** Re-index every material of the given courses (or all courses). */
   async reindex(courseIds?: string[]) {
     const materials = await prisma.studyMaterial.findMany({

@@ -6,12 +6,15 @@ Endpoints (called by the Node API, never directly by browsers):
     DELETE /documents/{id}         remove a material from the index
     POST   /chat                   study-assistant answer (LangGraph chat graph)
     POST   /review                 assignment evaluation (LangGraph review graph)
+    POST   /sync                   rebuild the index from the PresenceHub API (see sync.py)
 """
 
 from __future__ import annotations
 
 import hmac
 import logging
+import os
+from contextlib import asynccontextmanager
 from functools import cached_property
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -22,6 +25,7 @@ from .graphs.chat_graph import build_chat_graph, run_chat
 from .graphs.review_graph import build_review_graph, run_review
 from .ingest import MaterialMeta, UnsupportedFile, build_chunks, extract_text
 from .providers import ProviderNotConfigured, Providers
+from .sync import KnowledgeSync
 from .vectorstore import KnowledgeStore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -63,16 +67,52 @@ class Runtime:
     def review_graph(self):
         return build_review_graph(self.providers, self.store)
 
+    @cached_property
+    def sync(self) -> KnowledgeSync:
+        return KnowledgeSync(self.settings)
+
+    def rebuild_if_empty(self) -> bool:
+        """Start a background rebuild when the index is empty (e.g. after a Space restart)."""
+        if not (self.sync.configured and self.providers.embeddings_configured):
+            return False
+        try:
+            if self.store.count() > 0:
+                return False
+        except Exception:  # noqa: BLE001
+            log.exception("Could not read the vector store")
+            return False
+        log.info("The knowledge base is empty — rebuilding it from the PresenceHub API")
+        return self.sync.start()
+
 
 def create_app(runtime: Runtime | None = None) -> FastAPI:
-    app = FastAPI(title="PresenceHub RAG service", version="1.0.0")
-    app.state.runtime = runtime or Runtime(get_settings())
+    runtime = runtime or Runtime(get_settings())
+    docs = runtime.settings.docs_enabled
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        runtime.rebuild_if_empty()
+        yield
+
+    app = FastAPI(
+        title="PresenceHub RAG service",
+        version="1.0.0",
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+    app.state.runtime = runtime
 
     def rt() -> Runtime:
         return app.state.runtime
 
     def require_token(x_service_token: str | None = Header(default=None)) -> None:
-        expected = rt().settings.service_token
+        settings = rt().settings
+        expected = settings.service_token
+        if not expected and settings.space_id:
+            # A public Space without a token would let anyone spend the API quota.
+            raise HTTPException(status_code=503, detail="RAG_SERVICE_TOKEN must be set as a Space secret")
         if expected and not hmac.compare_digest(x_service_token or "", expected):
             raise HTTPException(status_code=401, detail="Invalid service token")
 
@@ -100,6 +140,10 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
 
     # ---------------- Health ----------------
 
+    @app.get("/")
+    def root() -> dict:
+        return {"service": "PresenceHub RAG service", "status": "ok", "health": "/health"}
+
     @app.get("/health")
     def health() -> dict:
         runtime = rt()
@@ -117,6 +161,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
             "llm_model": runtime.settings.groq_model,
             "embedding_model": runtime.settings.nvidia_embed_model,
             "vector_stores": ["chroma", "faiss"],
+            "sync": runtime.sync.status(),
         }
 
     # ---------------- Indexing ----------------
@@ -167,6 +212,18 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     @app.delete("/documents/{material_id}", dependencies=[Depends(require_token)])
     def delete_document(material_id: str) -> dict:
         return guard(lambda: {"deleted": rt().store.delete_material(material_id)})
+
+    # ---------------- Rebuild from the PresenceHub API ----------------
+
+    @app.post("/sync", dependencies=[Depends(require_token)])
+    def sync() -> dict:
+        runtime = rt()
+        if not runtime.sync.configured:
+            raise HTTPException(status_code=409, detail="PRESENCEHUB_API_URL is not configured for this service")
+        if not runtime.providers.embeddings_configured:
+            raise HTTPException(status_code=503, detail="NVIDIA_API_KEY is not configured")
+        started = runtime.sync.start()
+        return {"started": started, **runtime.sync.status()}
 
     # ---------------- Chat ----------------
 
@@ -219,4 +276,4 @@ app = create_app()
 if __name__ == "__main__":  # pragma: no cover
     import uvicorn
 
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=False)
+    uvicorn.run("app.main:app", host="0.0.0.0", port=int(os.environ.get("PORT", "8001")), reload=False)

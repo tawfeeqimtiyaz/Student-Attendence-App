@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     # ---- Security / limits ----
     service_token: str = Field(default="", validation_alias="RAG_SERVICE_TOKEN")
     max_upload_mb: int = 10
+    # Interactive API docs (/docs). The container image turns them off.
+    docs_enabled: bool = True
+    # Set by Hugging Face on every Space; a public deployment must use a service token.
+    space_id: str = Field(default="", validation_alias="SPACE_ID")
+
+    # ---- Self-rebuild (hosts without persistent storage, e.g. free HF Spaces) ----
+    # Base URL of the PresenceHub API. When set, an empty index is rebuilt on startup
+    # by asking the API to re-send its study materials in batches.
+    presencehub_api_url: str = ""
+    sync_batch_size: int = 5
+    sync_max_wait_s: int = 1800
 
     @property
     def chroma_dir(self) -> Path:

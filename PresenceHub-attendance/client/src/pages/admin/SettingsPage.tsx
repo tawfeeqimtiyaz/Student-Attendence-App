@@ -157,8 +157,16 @@ function KnowledgeBaseCard() {
     setReindexing(true);
     try {
       const r = await coursesApi.reindexAll();
-      const failed = r.failed ?? 0;
-      (failed ? toast.error : toast.success)(`Indexed ${r.indexed ?? 0} of ${r.total} materials${failed ? ` · ${failed} failed` : ''}`);
+      if (r.background) {
+        toast.success(
+          r.started
+            ? `Rebuilding ${r.total} materials in the background — this takes a few minutes.`
+            : 'A rebuild is already running.'
+        );
+      } else {
+        const failed = r.failed ?? 0;
+        (failed ? toast.error : toast.success)(`Indexed ${r.indexed ?? 0} of ${r.total} materials${failed ? ` · ${failed} failed` : ''}`);
+      }
       kb.reload();
     } catch (err) {
       toast.error(getErrorMessage(err, 'Reindexing failed.'));
@@ -216,6 +224,21 @@ function KnowledgeBaseCard() {
             <Row label="Not indexed / failed">
               {m.NOT_INDEXED ?? 0} / {m.FAILED ?? 0}
             </Row>
+            {service?.sync?.configured && (
+              <Row label="Self-rebuild after restarts">
+                {service.sync.state === 'running' ? (
+                  <Badge tone="info">
+                    Rebuilding {service.sync.processed}/{service.sync.total ?? '…'}
+                  </Badge>
+                ) : service.sync.state === 'failed' ? (
+                  <Badge tone="danger">Failed — {service.sync.error ?? 'see the service logs'}</Badge>
+                ) : service.sync.state === 'done' ? (
+                  <Badge tone="success">Up to date</Badge>
+                ) : (
+                  <Badge>Ready</Badge>
+                )}
+              </Row>
+            )}
           </dl>
         </>
       )}

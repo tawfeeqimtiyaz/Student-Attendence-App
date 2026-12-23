@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import logging
+import re
 import shutil
 import threading
 from dataclasses import dataclass
@@ -23,6 +25,20 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 RRF_K = 60
+
+log = logging.getLogger("rag.store")
+
+_TAG = re.compile(r"<(/?)([A-Za-z!][^<>]*)>")
+
+
+def _neutralise_markup(text: str) -> str:
+    """`<form action="/x">` -> ` form action="/x" ` — same meaning for search, no raw markup."""
+    return _TAG.sub(r" \2 ", text)
+
+
+def _is_safety_refusal(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return "safety" in message or "content filter" in message
 
 
 @dataclass
@@ -56,11 +72,44 @@ class KnowledgeStore:
     def upsert_material(self, material_id: str, course_id: str, chunks: list[Document]) -> int:
         with self._lock:
             self.delete_material(material_id, rebuild=False)
-            if chunks:
-                ids = [f"{material_id}:{c.metadata.get('chunk_index', i)}" for i, c in enumerate(chunks)]
-                self.chroma.add_documents(chunks, ids=ids)
+            kept, vectors = self._embed_chunks([c.page_content for c in chunks]) if chunks else ([], [])
+            if kept:
+                docs = [chunks[i] for i in kept]
+                self.chroma._collection.upsert(
+                    ids=[f"{material_id}:{d.metadata.get('chunk_index', i)}" for i, d in zip(kept, docs)],
+                    embeddings=vectors,
+                    documents=[d.page_content for d in docs],
+                    metadatas=[d.metadata for d in docs],
+                )
+            elif chunks:
+                raise ValueError("The embedding provider's safety filter refused every part of this material")
             self._faiss.pop(course_id, None)  # rebuilt lazily on next search
-            return len(chunks)
+            return len(kept)
+
+    def _embed_chunks(self, texts: list[str]) -> tuple[list[int], list[list[float]]]:
+        """Embed all chunks in one call. If the provider's safety screening refuses the batch
+        (it can misread teaching material such as HTML forms), embed chunk by chunk, retry a
+        refused chunk with its markup neutralised, and skip it only if it is still refused.
+        The stored text is always the original."""
+        try:
+            return list(range(len(texts))), self.embeddings.embed_documents(texts)
+        except Exception as exc:  # noqa: BLE001
+            if not _is_safety_refusal(exc):
+                raise
+        kept: list[int] = []
+        vectors: list[list[float]] = []
+        for i, text in enumerate(texts):
+            for candidate in dict.fromkeys((text, _neutralise_markup(text))):
+                try:
+                    vectors.append(self.embeddings.embed_documents([candidate])[0])
+                    kept.append(i)
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    if not _is_safety_refusal(exc):
+                        raise
+            else:
+                log.warning("Skipped chunk %d: refused by the embedding provider's safety screening", i)
+        return kept, vectors
 
     def delete_material(self, material_id: str, rebuild: bool = True) -> int:
         with self._lock:
