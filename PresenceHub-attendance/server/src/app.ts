@@ -13,6 +13,10 @@ import { authRoutes } from './modules/auth/auth.routes.js';
 
 const app = express();
 
+// Trust the proxy (Vercel / Render) so rate limiting and IP-based
+// middleware see the real client IP instead of the proxy's.
+app.set('trust proxy', 1);
+
 // ---- Security ----
 app.use(helmet());
 app.use(
